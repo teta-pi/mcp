@@ -8,6 +8,9 @@ jobs:
   deploy:
     name: Deploy → mcp.tetapi.dev
     runs-on: ubuntu-latest
+    env:
+      # Origin host comes from a repo secret, never from the repo (5.27).
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,7 +30,8 @@ jobs:
           mkdir -p ~/.ssh
           echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/tetapi_ed25519
           chmod 600 ~/.ssh/tetapi_ed25519
-          ssh-keyscan -H 164.90.235.66 >> ~/.ssh/known_hosts
+          test -n "$DEPLOY_HOST" || { echo "DEPLOY_HOST secret is not set" >&2; exit 1; }
+          ssh-keyscan -H $DEPLOY_HOST >> ~/.ssh/known_hosts
 
       - name: Sync MCP server
         run: |
@@ -43,14 +47,14 @@ jobs:
           # owned by root. (rsync >=3.1.0 on both ends.)
           rsync -az --chown=root:root -e "ssh -i ~/.ssh/tetapi_ed25519" \
             --delete \
-            dist/ root@164.90.235.66:/opt/tetapi/mcp/dist/
+            dist/ root@$DEPLOY_HOST:/opt/tetapi/mcp/dist/
           rsync -az --chown=root:root -e "ssh -i ~/.ssh/tetapi_ed25519" \
             package.json \
-            root@164.90.235.66:/opt/tetapi/mcp/
+            root@$DEPLOY_HOST:/opt/tetapi/mcp/
 
       - name: Install prod deps + restart
         run: |
-          ssh -i ~/.ssh/tetapi_ed25519 root@164.90.235.66 bash << 'REMOTE'
+          ssh -i ~/.ssh/tetapi_ed25519 root@$DEPLOY_HOST bash << 'REMOTE'
           set -e
           cd /opt/tetapi/mcp && npm install --omit=dev --no-audit --no-fund
           systemctl restart tetapi-mcp
