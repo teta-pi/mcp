@@ -98,6 +98,16 @@ function logToolCall(
   console.log(JSON.stringify(entry));
 }
 
+// ── Input caps (2.12) ────────────────────────────────────────────────────────
+// Every string/array in every tool schema has an explicit upper bound. An
+// unbounded array (entity_types) let one anonymous ~1 MB request make zod
+// build ~500k issues (~200 MB heap) on a shared 2 GB box. UUID fields are
+// bounded by their format; the request body cap (MAX_BODY_BYTES) is the
+// outer bound for anything a schema misses.
+const MAX_QUERY_LEN = 500;
+const MAX_URL_LEN = 2048;
+const MAX_ID_LEN = 200;
+
 function registerTools(server: McpServer): void {
 // ── Tool 1: teta_verify_entity ──────────────────────────────────────────────
 
@@ -328,9 +338,10 @@ server.tool(
     "matches its verified profile — run this before your agent routes a request or a " +
     "payment to it.",
   {
-    endpoint_url: z.string().url().describe("The agent endpoint URL to verify"),
+    endpoint_url: z.string().max(MAX_URL_LEN).url().describe("The agent endpoint URL to verify"),
     entity_id: z
       .string()
+      .max(MAX_ID_LEN)
       .optional()
       .describe("Entity slug or UUID on TETA+PI (optional but recommended)"),
   },
@@ -386,7 +397,7 @@ server.tool(
     "verification level and agent endpoints; feed the entity ID to teta_verify_entity " +
     "or teta_get_proof for full details.",
   {
-    query: z.string().describe("Natural language query, e.g. 'organic bakery Berlin' or 'investigative journalist Ukraine'"),
+    query: z.string().max(MAX_QUERY_LEN).describe("Natural language query, e.g. 'organic bakery Berlin' or 'investigative journalist Ukraine'"),
     entity_type: z
       .enum(["business", "person", "organization", "all"])
       .default("all")
@@ -473,9 +484,10 @@ server.tool(
     "carries a full per-component T/I/P breakdown, first_verified_at (the temporal " +
     "moat), agent endpoint, and a proof URL. Narrow with entity_types and min_trust.",
   {
-    query: z.string().describe("Natural language intent, e.g. 'verified pizza restaurant in Lisbon'"),
+    query: z.string().max(MAX_QUERY_LEN).describe("Natural language intent, e.g. 'verified pizza restaurant in Lisbon'"),
     entity_types: z
       .array(z.enum(["business", "person", "organization"]))
+      .max(3) // = number of real types; without a length cap zod validates every element of an arbitrarily long array (2.12)
       .optional()
       .describe("Filter to one or more entity types (default: business)"),
     min_trust: z
@@ -703,11 +715,38 @@ const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Max-Age": "86400",
 };
 
+// Request body cap (2.12). A real MCP message here is a few hundred bytes;
+// 64 KB leaves wide headroom. Applies to both paths: readJsonBody (initialize)
+// and the SDK transport (session requests, via maxRequestBodySize — the SDK
+// default is 4 MB). Oversized → 413 before any JSON parse or zod validation.
+const MAX_BODY_BYTES = 64 * 1024;
+
+class BodyTooLargeError extends Error {}
+
 async function readJsonBody(req: import("node:http").IncomingMessage): Promise<unknown> {
+  const declared = Number(req.headers["content-length"]);
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) throw new BodyTooLargeError();
   const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY_BYTES) throw new BodyTooLargeError();
+    chunks.push(chunk as Buffer);
+  }
   const raw = Buffer.concat(chunks).toString("utf8");
   return raw ? JSON.parse(raw) : undefined;
+}
+
+function sendBodyTooLarge(res: import("node:http").ServerResponse): void {
+  // Connection: close — we stop reading the rest of the upload.
+  res.writeHead(413, { "Content-Type": "application/json", Connection: "close" });
+  res.end(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: { code: -32000, message: `Request body exceeds ${MAX_BODY_BYTES} bytes` },
+      id: null,
+    })
+  );
 }
 
 const { createServer } = await import("node:http");
@@ -788,7 +827,11 @@ const httpServer = createServer(async (req, res) => {
   let body: unknown;
   try {
     body = await readJsonBody(req);
-  } catch {
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      sendBodyTooLarge(res);
+      return;
+    }
     res.writeHead(400, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null }));
     return;
@@ -823,6 +866,7 @@ const httpServer = createServer(async (req, res) => {
   let transport: StreamableHTTPServerTransport;
   transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: () => crypto.randomUUID(),
+    maxRequestBodySize: MAX_BODY_BYTES,
     onsessioninitialized: (id) => {
       sessions.set(id, transport);
       sessionLastActivity.set(id, Date.now());
