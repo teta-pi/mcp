@@ -26,7 +26,7 @@ No auth required yet — all tools are read-only. Rate-limited per IP
 | `teta_get_profile` | public profile + public blocks |
 | `teta_verify_endpoint` | confirm a domain/endpoint belongs to a verified entity |
 | `teta_verify_claim` | check a claim against an entity's verified blocks |
-| `teta_get_proof` | raw cryptographic proof — registry hash, C2PA chain, Bitcoin OTS depth |
+| `teta_get_proof` | raw cryptographic proof — registry hash, device signatures (Pi CAM, ECDSA P-256), Bitcoin OTS depth + downloadable `.ots` files |
 
 Stateless — every call hits `api.tetapi.dev` over HTTP. HTTP + SSE transport,
 one session per client (`@modelcontextprotocol/sdk`).
