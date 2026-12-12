@@ -14,7 +14,9 @@ export interface BusinessSearchResult {
   name: string;
   slug: string;
   description: string | null;
-  verification_level: "none" | "registry" | "partial" | "full" | "live";
+  // The api's ONE canonical level (api/app/services/trust_level.py, 1.38) —
+  // MCP only displays it, never derives one.
+  verification_level: "none" | "registry" | "email" | "domain" | "partial" | "full" | "live";
   badges: string[];
   relevance_score: number;
   country: string | null;

@@ -358,7 +358,7 @@ server.tool(
     verified_only: z
       .boolean()
       .default(true)
-      .describe("Only return registry-verified entities (default: true)"),
+      .describe("Only return verified entities — any trust level above NONE (default: true)"),
     has_agent_endpoint: z
       .boolean()
       .optional()
@@ -378,6 +378,10 @@ server.tool(
             country,
             has_agent_endpoint,
             limit,
+            // Since api 1.38 `level` is a minimum: "registry" is the lowest
+            // verified level, so this means "anything above none" (email,
+            // domain, partial, full, live included). Before 1.38 it was an
+            // exact match and dropped every non-registry verified entity.
             level: verified_only ? "registry" : "any",
           }).then((r) => r.results)
         )
@@ -450,7 +454,7 @@ server.tool(
     verified_only: z
       .boolean()
       .default(true)
-      .describe("Only return registry-verified entities (default: true) — same semantics as teta_search"),
+      .describe("Only return verified entities — any trust level above NONE (default: true), same semantics as teta_search"),
     limit: z.number().int().min(1).max(50).default(10),
   },
   async ({ query, entity_types, min_trust, verified_only, limit }) => {
@@ -560,12 +564,19 @@ server.tool(
 
 function trustLevelNote(level: string): string {
   switch (level) {
+    // Wording follows api/app/services/trust_level.py (1.38): `partial`/`full`
+    // come from media proofs and do not imply a registry match — check the
+    // profile's registry section for that.
     case "full":
-      return "Evidence strength: HIGH — registry-verified + C2PA camera-signed + Bitcoin-timestamped.";
+      return "Evidence strength: HIGH — C2PA camera-signed + Bitcoin-timestamped media on record.";
     case "partial":
-      return "Evidence strength: MEDIUM — registry-verified + Bitcoin-timestamped, no C2PA camera proof.";
+      return "Evidence strength: MEDIUM — Bitcoin-timestamped media on record, no C2PA camera proof.";
+    case "domain":
+      return "Evidence strength: LOW-MEDIUM — control of the entity's domain proven (DNS TXT or well-known file).";
+    case "email":
+      return "Evidence strength: LOW — control of a business email address proven.";
     case "registry":
-      return "Evidence strength: LOW — registry-verified only, no media proofs yet.";
+      return "Evidence strength: LOW — official registry match on the entity's name, no media proofs yet.";
     case "live":
       return "Evidence strength: HIGHEST — live C2PA-streaming camera feed, real-time proof.";
     default:
