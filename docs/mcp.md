@@ -91,7 +91,7 @@ for TWIRA results. Logged in `docs/known-issues.md`.
 | `teta_search` | search verified entities by name/type/country | `/search` |
 | `teta_verify_entity` | full verified profile + registry attestation | `/businesses/{id}/preview` |
 | `teta_verify_endpoint` | confirm a domain/endpoint belongs to a verified entity | `/verify-endpoint` |
-| `teta_get_proof` | raw cryptographic proof (registry hash, C2PA, BTC OTS) **+ proof depth** (`ots_status`, `btc_timestamp_depth`, `c2pa_chain_length`, `event_count`) so agents set their own trust threshold | `/businesses/{id}/proof` |
+| `teta_get_proof` | raw cryptographic proof (registry hash, **device signatures** with each one's BTC block + `.ots` file, BTC OTS with `ots_file` per anchor) **+ proof depth** (`ots_status`, `btc_timestamp_depth`, `device_signature_count`, `event_count`) so agents set their own trust threshold | `/businesses/{id}/proof` |
 | `teta_resolve_intent` | **flagship** — TWIRA-ranked routing; full T/I/P breakdown, `first_verified_at`, `proof_url`; filters `entity_types`, `min_trust`, `verified_only` | `/resolve-intent` |
 | `teta_get_profile` | public profile + public blocks (split from verify) | `/businesses/{id}/preview` |
 | `teta_verify_claim` | check a claim against an entity's verified blocks | `/businesses/{id}/preview` |
@@ -104,7 +104,12 @@ for TWIRA results. Logged in `docs/known-issues.md`.
   (`current_btc_height() − btc_block`, reusing the cached mempool.space height
   from `twira/provenance.py`); `null` when nothing is confirmed or the height is
   unavailable.
-- `c2pa_chain_length` — number of C2PA manifests surfaced in `c2pa_proofs`.
+- `device_signature_count` — media rows whose Pi CAM signature (ECDSA P-256) the
+  api verified (api 1.29); listed in `device_signature_proofs`.
+- `c2pa_chain_length` — still returned by the api, no longer printed by the MCP
+  (3.28): C2PA verification is gated off (S-26), so the number is always 0 and
+  only invited misreading. A non-empty `c2pa_proofs` is printed as "recorded,
+  NOT verified".
 - `event_count` — total verification events for the entity.
 
 Keep `teta_*` names stable — agents depend on them. The two `.well-known/agent.json`

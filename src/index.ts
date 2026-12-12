@@ -10,6 +10,7 @@ import {
   resolveIntent,
 } from "./client.js";
 import { checkRateLimit, clientIp } from "./ratelimit.js";
+import { formatProof, mediaFlags, signalSummary } from "./proof.js";
 import { createSessionStore, startIdleSweep } from "./sessions.js";
 
 export const SERVER_VERSION = "1.5.5";
@@ -136,9 +137,7 @@ server.tool(
 
     const blockLines = profile.blocks.map((b) => {
       const mediaLines = b.media.map((m) => {
-        const flags: string[] = [];
-        if (m.c2pa_verified) flags.push("C2PA-signed");
-        if (m.bitcoin_confirmed) flags.push(`BTC-confirmed block #${m.bitcoin_block}`);
+        const flags = mediaFlags(m);
         const captured = m.captured_at ? ` captured ${m.captured_at}` : "";
         return `    - ${m.type}${captured}${flags.length ? ` [${flags.join(", ")}]` : ""}`;
       });
@@ -172,6 +171,7 @@ server.tool(
       regLines.length ? regLines.join("\n") : "  (no registry data)",
       "",
       `## Content Blocks (${profile.blocks.length})`,
+      profile.blocks.length ? `  ${signalSummary(profile.blocks)}` : null,
       profile.blocks.length ? blockLines.join("\n\n") : "  (none)",
       "",
       "## AI Categories",
@@ -226,9 +226,7 @@ server.tool(
       .map((b) => {
         const mediaDesc = b.media
           .map((m) => {
-            const flags: string[] = [];
-            if (m.c2pa_verified) flags.push("C2PA-signed by PI Camera");
-            if (m.bitcoin_confirmed) flags.push(`Bitcoin-timestamped block #${m.bitcoin_block}`);
+            const flags = mediaFlags(m);
             return `${m.type}${flags.length ? ` (${flags.join(", ")})` : " (unverified)"}`;
           })
           .join("; ");
@@ -264,69 +262,17 @@ server.tool(
 server.tool(
   "teta_get_proof",
   "Pull the raw cryptographic proof behind an entity's verification — registry " +
-    "attestation hash, C2PA manifest hashes, Bitcoin OpenTimestamps — so your agent " +
-    "can set its own trust threshold instead of taking a badge on faith. Includes " +
-    "proof depth: OTS status (pending/anchored/confirmed), Bitcoin timestamp depth " +
-    "in blocks, and C2PA chain length.",
+    "attestation hash, device signatures (media signed by a paired Pi CAM, ECDSA P-256, " +
+    "verified by TETA+PI), and Bitcoin OpenTimestamps with a downloadable .ots file per " +
+    "anchor — so your agent can set its own trust threshold, or re-check the anchor with " +
+    "`ots verify`, instead of taking a badge on faith. Includes proof depth: OTS status " +
+    "(pending/anchored/confirmed), Bitcoin timestamp depth in blocks, device signature count.",
   {
     id: z.string().uuid().describe("Entity UUID"),
   },
   async ({ id }) => {
     const proof = await getVerificationProof(id);
-
-    const regLines = [
-      `  source: ${proof.registry_proof.source || "(none)"}`,
-      proof.registry_proof.verified_at
-        ? `  verified_at: ${proof.registry_proof.verified_at}`
-        : null,
-      proof.registry_proof.data_hash ? `  hash: ${proof.registry_proof.data_hash}` : null,
-    ].filter(Boolean);
-
-    const c2paLines =
-      proof.c2pa_proofs.length > 0
-        ? proof.c2pa_proofs.map(
-            (p) => `  ${p.media_id}\n    hash: ${p.manifest_hash}\n    signer: ${p.signer ?? "unknown"}`
-          )
-        : ["  (none)"];
-
-    const btcLines =
-      proof.bitcoin_proofs.length > 0
-        ? proof.bitcoin_proofs.map(
-            (p) =>
-              `  ${p.media_id}` +
-              (p.bitcoin_block ? `\n    block: #${p.bitcoin_block}` : "") +
-              `\n    proof: ${p.ots_proof_url}`
-          )
-        : ["  (none)"];
-
-    const depth = proof.proof_depth;
-    const depthLines = [
-      `  ots_status: ${depth.ots_status ?? "(no events)"}`,
-      `  btc_timestamp_depth: ${
-        depth.btc_timestamp_depth != null ? `${depth.btc_timestamp_depth} blocks` : "(not confirmed)"
-      }`,
-      `  c2pa_chain_length: ${depth.c2pa_chain_length}`,
-      `  event_count: ${depth.event_count}`,
-    ];
-
-    const text = [
-      `# Cryptographic Proof — ${id}`,
-      "",
-      "## Proof Depth",
-      ...depthLines,
-      "",
-      "## Registry Attestation",
-      ...regLines,
-      "",
-      `## C2PA Manifests (${proof.c2pa_proofs.length})`,
-      ...c2paLines,
-      "",
-      `## Bitcoin OpenTimestamps (${proof.bitcoin_proofs.length})`,
-      ...btcLines,
-      "",
-      `Proof: ${proofUrlById(id)}`,
-    ]
-      .join("\n");
+    const text = formatProof(id, proof, proofUrlById(id));
 
     return { content: [{ type: "text", text }] };
   }
@@ -584,9 +530,7 @@ server.tool(
       .map((b: any, i: number) => {
         const media = (b.media ?? [])
           .map((m: any) => {
-            const flags: string[] = [];
-            if (m.c2pa_verified) flags.push("C2PA-signed");
-            if (m.bitcoin_confirmed) flags.push(`BTC-confirmed block #${m.bitcoin_block}`);
+            const flags = mediaFlags(m);
             const captured = m.captured_at ? ` captured ${m.captured_at}` : "";
             return `      - ${m.type}${captured}${flags.length ? ` [${flags.join(", ")}]` : ""}`;
           })

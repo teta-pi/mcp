@@ -50,8 +50,13 @@ export interface AgentBlock {
 
 export interface AgentMedia {
   type: string;
+  // Gated off server-side (S-26); never rendered as a trust claim (3.28).
   c2pa_verified: boolean;
   c2pa_signer: string | null;
+  content_hash?: string | null;
+  device_upload?: boolean;
+  // Real ECDSA P-256 check against the paired Pi CAM's key (api 1.29).
+  device_signature_verified?: boolean;
   captured_at: string | null;
   bitcoin_confirmed: boolean;
   bitcoin_block: number | null;
@@ -69,10 +74,17 @@ export interface VerificationProof {
     manifest_hash: string;
     signer: string | null;
   }>;
+  // api 1.29: media rows whose device signature the api verified.
+  device_signature_proofs?: Array<{
+    media_id: string;
+    content_hash: string;
+  }>;
   bitcoin_proofs: Array<{
     media_id: string;
     bitcoin_block: number | null;
-    ots_proof_url: string;
+    // Detached .ots file (api 1.34); null when the caller may not fetch it
+    // (1.34c, private block/entity).
+    ots_proof_url: string | null;
   }>;
   // Proof depth from the Temporal Moat (verification_events) — lets agents set
   // their own trust threshold. Matches GET /businesses/{id}/proof :: proof_depth.
@@ -80,6 +92,7 @@ export interface VerificationProof {
     ots_status: "pending" | "anchored" | "confirmed" | null;
     btc_timestamp_depth: number | null;
     c2pa_chain_length: number;
+    device_signature_count?: number;
     event_count: number;
   };
 }
