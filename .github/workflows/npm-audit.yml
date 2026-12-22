@@ -27,8 +27,10 @@ jobs:
         with:
           node-version: "22"
 
+      # 3.30: audit the committed package-lock.json that deploy ships and
+      # installs with `npm ci` (no fresh resolve).
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Run npm audit
         run: npm audit --omit=dev --audit-level=high
