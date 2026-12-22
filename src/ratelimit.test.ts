@@ -100,8 +100,16 @@ test("clientIp: X-Real-IP set by nginx is used", () => {
   assert.equal(clientIp(fakeReq({ "x-real-ip": " 192.0.2.10 " }, "127.0.0.1")), "192.0.2.10");
 });
 
+test("clientIp: X-Real-IP from the IPv4-mapped loopback peer is used", () => {
+  assert.equal(clientIp(fakeReq({ "x-real-ip": "192.0.2.10" }, "::ffff:127.0.0.1")), "192.0.2.10");
+});
+
+test("clientIp: X-Real-IP from a non-loopback peer is ignored (did not come through our nginx)", () => {
+  assert.equal(clientIp(fakeReq({ "x-real-ip": "203.0.113.7" }, "198.51.100.20")), "198.51.100.20");
+});
+
 test("clientIp: falls back to the socket address when X-Real-IP is absent or empty", () => {
   assert.equal(clientIp(fakeReq({}, "::1")), "::1");
-  assert.equal(clientIp(fakeReq({ "x-real-ip": "" }, "10.0.0.5")), "10.0.0.5");
+  assert.equal(clientIp(fakeReq({ "x-real-ip": "" }, "127.0.0.1")), "127.0.0.1");
   assert.equal(clientIp(fakeReq({})), "unknown");
 });

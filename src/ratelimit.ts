@@ -134,9 +134,21 @@ export async function checkRateLimit(key: string, options: RateLimitOptions): Pr
 // 3.33 the only thing keeping a forged first element out of the key was one
 // nginx overwrite line (S-31). With no `X-Real-IP` at all (local dev, no
 // nginx in front) the socket peer address is the key.
+//
+// `X-Real-IP` is trusted only from a loopback peer: nginx proxies to
+// `127.0.0.1:3002`, so that is where our nginx connects from. A request that reaches
+// the port another way (a firewall gap, since the server binds all
+// interfaces) is keyed on its own socket address, whatever header it sends.
+// A local co-tenant on the box is still loopback; that bypass is on-box only and
+// is out of scope here.
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
 export function clientIp(req: import("node:http").IncomingMessage): string {
-  const real = req.headers["x-real-ip"];
-  const value = (Array.isArray(real) ? real[0] : real)?.trim();
-  if (value) return value;
-  return req.socket.remoteAddress ?? "unknown";
+  const peer = req.socket.remoteAddress;
+  if (peer && LOOPBACK.has(peer)) {
+    const real = req.headers["x-real-ip"];
+    const value = (Array.isArray(real) ? real[0] : real)?.trim();
+    if (value) return value;
+  }
+  return peer ?? "unknown";
 }
