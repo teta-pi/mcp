@@ -22,7 +22,7 @@ jobs:
 
       - name: Build MCP server
         run: |
-          npm install
+          npm ci
           npx tsc
 
       - name: Setup SSH
@@ -49,14 +49,25 @@ jobs:
             --delete \
             dist/ root@$DEPLOY_HOST:/opt/tetapi/mcp/dist/
           rsync -az --chown=root:root -e "ssh -i ~/.ssh/tetapi_ed25519" \
-            package.json \
+            package.json package-lock.json \
             root@$DEPLOY_HOST:/opt/tetapi/mcp/
 
       - name: Install prod deps + restart
         run: |
           ssh -i ~/.ssh/tetapi_ed25519 root@$DEPLOY_HOST bash << 'REMOTE'
           set -e
-          cd /opt/tetapi/mcp && npm install --omit=dev --no-audit --no-fund
+          cd /opt/tetapi/mcp
+          # 3.30: install the committed lock with npm ci. npm ci deletes
+          # node_modules before installing, so it runs in a staging dir and
+          # node_modules is swapped only after it succeeds; a failed install
+          # leaves the running service and its modules untouched.
+          rm -rf .stage && mkdir .stage
+          cp package.json package-lock.json .stage/
+          (cd .stage && npm ci --omit=dev --no-audit --no-fund)
+          rm -rf node_modules.prev
+          if [ -d node_modules ]; then mv node_modules node_modules.prev; fi
+          mv .stage/node_modules node_modules
+          rm -rf .stage node_modules.prev
           systemctl restart tetapi-mcp
           sleep 3
           systemctl is-active --quiet tetapi-mcp \
